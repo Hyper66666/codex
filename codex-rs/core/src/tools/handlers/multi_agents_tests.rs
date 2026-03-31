@@ -2122,6 +2122,7 @@ async fn multi_agent_v2_wait_agent_accepts_timeout_only_argument() {
         .expect("worker metadata")
         .agent_path
         .expect("worker path");
+    let worker_path_string = worker_path.to_string();
 
     let wait_task = tokio::spawn({
         let session = session.clone();
@@ -2159,6 +2160,13 @@ async fn multi_agent_v2_wait_agent_accepts_timeout_only_argument() {
         crate::tools::handlers::multi_agents_v2::wait::WaitAgentResult {
             message: "Wait completed.".to_string(),
             timed_out: false,
+            notifications: vec![
+                crate::tools::handlers::multi_agents_v2::wait::WaitAgentNotification {
+                    from: worker_path_string,
+                    trigger_turn: false,
+                    status: Some(AgentStatus::Running),
+                },
+            ],
         }
     );
     assert_eq!(success, None);
@@ -2325,7 +2333,7 @@ async fn wait_agent_returns_final_status_without_timeout() {
 }
 
 #[tokio::test]
-async fn multi_agent_v2_wait_agent_returns_summary_for_mailbox_activity() {
+async fn multi_agent_v2_wait_agent_returns_notifications_for_mailbox_activity() {
     let (mut session, mut turn) = make_session_and_context().await;
     let manager = thread_manager();
     let root = manager
@@ -2374,6 +2382,7 @@ async fn multi_agent_v2_wait_agent_returns_summary_for_mailbox_activity() {
         .expect("worker metadata")
         .agent_path
         .expect("worker path");
+    let worker_path_string = worker_path.to_string();
     let wait_task = tokio::spawn({
         let session = session.clone();
         let turn = turn.clone();
@@ -2410,6 +2419,13 @@ async fn multi_agent_v2_wait_agent_returns_summary_for_mailbox_activity() {
         crate::tools::handlers::multi_agents_v2::wait::WaitAgentResult {
             message: "Wait completed.".to_string(),
             timed_out: false,
+            notifications: vec![
+                crate::tools::handlers::multi_agents_v2::wait::WaitAgentNotification {
+                    from: worker_path_string,
+                    trigger_turn: false,
+                    status: Some(AgentStatus::Running),
+                },
+            ],
         }
     );
     assert_eq!(success, None);
@@ -2459,6 +2475,7 @@ async fn multi_agent_v2_wait_agent_waits_for_new_mail_after_start() {
         .expect("worker metadata")
         .agent_path
         .expect("worker path");
+    let worker_path_string = worker_path.to_string();
 
     session.enqueue_mailbox_communication(InterAgentCommunication::new(
         worker_path.clone(),
@@ -2509,6 +2526,13 @@ async fn multi_agent_v2_wait_agent_waits_for_new_mail_after_start() {
         crate::tools::handlers::multi_agents_v2::wait::WaitAgentResult {
             message: "Wait completed.".to_string(),
             timed_out: false,
+            notifications: vec![
+                crate::tools::handlers::multi_agents_v2::wait::WaitAgentNotification {
+                    from: worker_path_string,
+                    trigger_turn: false,
+                    status: Some(AgentStatus::Running),
+                },
+            ],
         }
     );
     assert_eq!(success, None);
@@ -2560,6 +2584,7 @@ async fn multi_agent_v2_wait_agent_wakes_on_any_mailbox_notification() {
         .expect("worker_b metadata")
         .agent_path
         .expect("worker_b path");
+    let worker_b_path_string = worker_b_path.to_string();
 
     let wait_task = tokio::spawn({
         let session = session.clone();
@@ -2597,6 +2622,13 @@ async fn multi_agent_v2_wait_agent_wakes_on_any_mailbox_notification() {
         crate::tools::handlers::multi_agents_v2::wait::WaitAgentResult {
             message: "Wait completed.".to_string(),
             timed_out: false,
+            notifications: vec![
+                crate::tools::handlers::multi_agents_v2::wait::WaitAgentNotification {
+                    from: worker_b_path_string,
+                    trigger_turn: false,
+                    status: Some(AgentStatus::Running),
+                },
+            ],
         }
     );
     assert_eq!(success, None);
@@ -2646,6 +2678,7 @@ async fn multi_agent_v2_wait_agent_does_not_return_completed_content() {
         .expect("worker metadata")
         .agent_path
         .expect("worker path");
+    let worker_path_string = worker_path.to_string();
     let wait_task = tokio::spawn({
         let session = session.clone();
         let turn = turn.clone();
@@ -2682,6 +2715,13 @@ async fn multi_agent_v2_wait_agent_does_not_return_completed_content() {
         crate::tools::handlers::multi_agents_v2::wait::WaitAgentResult {
             message: "Wait completed.".to_string(),
             timed_out: false,
+            notifications: vec![
+                crate::tools::handlers::multi_agents_v2::wait::WaitAgentNotification {
+                    from: worker_path_string,
+                    trigger_turn: false,
+                    status: Some(AgentStatus::Running),
+                },
+            ],
         }
     );
     assert!(!content.contains("sensitive child output"));

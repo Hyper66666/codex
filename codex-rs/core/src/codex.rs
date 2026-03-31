@@ -4045,6 +4045,13 @@ impl Session {
         self.mailbox.send(communication);
     }
 
+    pub(crate) async fn peek_mailbox_communications_after(
+        &self,
+        seq: u64,
+    ) -> Vec<InterAgentCommunication> {
+        self.mailbox_rx.lock().await.peek_after(seq)
+    }
+
     pub(crate) async fn has_trigger_turn_mailbox_items(&self) -> bool {
         self.mailbox_rx.lock().await.has_pending_trigger_turn()
     }

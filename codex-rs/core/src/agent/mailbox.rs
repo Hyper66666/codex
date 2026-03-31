@@ -9,14 +9,20 @@ use tokio::sync::watch;
 use codex_protocol::AgentPath;
 
 pub(crate) struct Mailbox {
-    tx: mpsc::UnboundedSender<InterAgentCommunication>,
+    tx: mpsc::UnboundedSender<MailboxEntry>,
     next_seq: AtomicU64,
     seq_tx: watch::Sender<u64>,
 }
 
 pub(crate) struct MailboxReceiver {
-    rx: mpsc::UnboundedReceiver<InterAgentCommunication>,
-    pending_mails: VecDeque<InterAgentCommunication>,
+    rx: mpsc::UnboundedReceiver<MailboxEntry>,
+    pending_mails: VecDeque<MailboxEntry>,
+}
+
+#[derive(Clone)]
+struct MailboxEntry {
+    seq: u64,
+    communication: InterAgentCommunication,
 }
 
 impl Mailbox {
@@ -42,7 +48,7 @@ impl Mailbox {
 
     pub(crate) fn send(&self, communication: InterAgentCommunication) -> u64 {
         let seq = self.next_seq.fetch_add(1, Ordering::Relaxed) + 1;
-        let _ = self.tx.send(communication);
+        let _ = self.tx.send(MailboxEntry { seq, communication });
         self.seq_tx.send_replace(seq);
         seq
     }
@@ -62,12 +68,26 @@ impl MailboxReceiver {
 
     pub(crate) fn has_pending_trigger_turn(&mut self) -> bool {
         self.sync_pending_mails();
-        self.pending_mails.iter().any(|mail| mail.trigger_turn)
+        self.pending_mails
+            .iter()
+            .any(|mail| mail.communication.trigger_turn)
+    }
+
+    pub(crate) fn peek_after(&mut self, seq: u64) -> Vec<InterAgentCommunication> {
+        self.sync_pending_mails();
+        self.pending_mails
+            .iter()
+            .filter(|mail| mail.seq > seq)
+            .map(|mail| mail.communication.clone())
+            .collect()
     }
 
     pub(crate) fn drain(&mut self) -> Vec<InterAgentCommunication> {
         self.sync_pending_mails();
-        self.pending_mails.drain(..).collect()
+        self.pending_mails
+            .drain(..)
+            .map(|mail| mail.communication)
+            .collect()
     }
 }
 
@@ -136,6 +156,35 @@ mod tests {
 
         assert_eq!(receiver.drain(), vec![mail_one, mail_two]);
         assert!(!receiver.has_pending());
+    }
+
+    #[tokio::test]
+    async fn mailbox_peeks_entries_after_sequence_without_draining() {
+        let (mailbox, mut receiver) = Mailbox::new();
+        let before_seq = *mailbox.subscribe().borrow();
+        let mail_one = make_mail(
+            AgentPath::root(),
+            AgentPath::try_from("/root/worker").expect("agent path"),
+            "one",
+            /*trigger_turn*/ false,
+        );
+        let mail_two = make_mail(
+            AgentPath::try_from("/root/worker").expect("agent path"),
+            AgentPath::root(),
+            "two",
+            /*trigger_turn*/ true,
+        );
+
+        let seq_one = mailbox.send(mail_one.clone());
+        let _seq_two = mailbox.send(mail_two.clone());
+
+        assert_eq!(before_seq, 0);
+        assert_eq!(
+            receiver.peek_after(before_seq),
+            vec![mail_one.clone(), mail_two.clone()]
+        );
+        assert_eq!(receiver.peek_after(seq_one), vec![mail_two.clone()]);
+        assert_eq!(receiver.drain(), vec![mail_one, mail_two]);
     }
 
     #[tokio::test]
