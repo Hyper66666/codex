@@ -372,7 +372,123 @@ fn emit_sentry_auth_failure_event_records_non_feedback_fields() {
         Some("req-123")
     );
     assert_eq!(tags.get("auth_cf_ray").map(String::as_str), Some("ray-123"));
+    assert_eq!(tags.get("auth_error").map(String::as_str), Some(""));
     assert_eq!(*event_count.lock().unwrap(), 1);
+}
+
+#[test]
+fn emit_sentry_auth_failure_event_uses_direct_reporter_when_available() {
+    let reported = Arc::new(Mutex::new(Vec::new()));
+    let _reporter_guard = crate::auth::set_auth_failure_reporter({
+        let reported = Arc::clone(&reported);
+        Arc::new(move |fields| {
+            reported
+                .lock()
+                .expect("report collector poisoned")
+                .push(fields);
+            true
+        })
+    });
+    let event_count = Arc::new(Mutex::new(0));
+    let _guard = tracing_subscriber::registry()
+        .with(TagCollectorLayer {
+            target: SENTRY_AUTH_FAILURES_TARGET,
+            tags: Arc::new(Mutex::new(BTreeMap::new())),
+            event_count: event_count.clone(),
+        })
+        .set_default();
+
+    emit_sentry_auth_failure_event_with_auth_env(
+        &FeedbackRequestTags {
+            endpoint: "/responses",
+            auth_header_attached: true,
+            auth_header_name: Some("authorization"),
+            auth_mode: Some("chatgpt"),
+            auth_retry_after_unauthorized: Some(true),
+            auth_recovery_mode: Some("managed"),
+            auth_recovery_phase: Some("refresh_token"),
+            auth_connection_reused: Some(false),
+            auth_request_id: Some("req-direct"),
+            auth_cf_ray: Some("ray-direct"),
+            auth_error: Some("plain body"),
+            auth_error_code: Some("token_expired"),
+            auth_recovery_followup_success: Some(false),
+            auth_recovery_followup_status: Some(401),
+        },
+        &AuthEnvTelemetry {
+            openai_api_key_env_present: false,
+            codex_api_key_env_present: false,
+            codex_api_key_env_enabled: true,
+            provider_env_key_name: Some("OPENAI_API_KEY".to_string()),
+            provider_env_key_present: Some(false),
+            refresh_token_url_override_present: false,
+        },
+    );
+
+    let reported = reported.lock().expect("report collector poisoned");
+    assert_eq!(reported.len(), 1);
+    assert_eq!(
+        reported[0].get("auth_request_id").map(String::as_str),
+        Some("req-direct")
+    );
+    assert_eq!(reported[0].get("auth_error").map(String::as_str), None);
+    assert_eq!(*event_count.lock().unwrap(), 0);
+}
+
+#[test]
+fn emit_sentry_auth_failure_event_falls_back_when_direct_reporter_fails() {
+    let reporter_calls = Arc::new(Mutex::new(0));
+    let _reporter_guard = crate::auth::set_auth_failure_reporter({
+        let reporter_calls = Arc::clone(&reporter_calls);
+        Arc::new(move |_fields| {
+            *reporter_calls.lock().expect("reporter count poisoned") += 1;
+            false
+        })
+    });
+    let event_count = Arc::new(Mutex::new(0));
+    let tags = Arc::new(Mutex::new(BTreeMap::new()));
+    let _guard = tracing_subscriber::registry()
+        .with(TagCollectorLayer {
+            target: SENTRY_AUTH_FAILURES_TARGET,
+            tags: Arc::clone(&tags),
+            event_count: Arc::clone(&event_count),
+        })
+        .set_default();
+
+    emit_sentry_auth_failure_event_with_auth_env(
+        &FeedbackRequestTags {
+            endpoint: "/responses",
+            auth_header_attached: true,
+            auth_header_name: Some("authorization"),
+            auth_mode: Some("chatgpt"),
+            auth_retry_after_unauthorized: Some(true),
+            auth_recovery_mode: Some("managed"),
+            auth_recovery_phase: Some("refresh_token"),
+            auth_connection_reused: Some(false),
+            auth_request_id: Some("req-fallback"),
+            auth_cf_ray: Some("ray-fallback"),
+            auth_error: Some("plain body"),
+            auth_error_code: Some("token_expired"),
+            auth_recovery_followup_success: Some(false),
+            auth_recovery_followup_status: Some(401),
+        },
+        &AuthEnvTelemetry {
+            openai_api_key_env_present: false,
+            codex_api_key_env_present: false,
+            codex_api_key_env_enabled: true,
+            provider_env_key_name: Some("OPENAI_API_KEY".to_string()),
+            provider_env_key_present: Some(false),
+            refresh_token_url_override_present: false,
+        },
+    );
+
+    assert_eq!(*reporter_calls.lock().expect("reporter count poisoned"), 1);
+    assert_eq!(*event_count.lock().unwrap(), 1);
+    let tags = tags.lock().unwrap();
+    assert_eq!(
+        tags.get("auth_request_id").map(String::as_str),
+        Some("req-fallback")
+    );
 }
 
 #[test]

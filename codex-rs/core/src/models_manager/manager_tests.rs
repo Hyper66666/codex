@@ -760,6 +760,7 @@ fn models_request_telemetry_emits_auth_env_feedback_tags_on_failure() {
             provider_env_key_present: Some(false),
             refresh_token_url_override_present: false,
         },
+        emit_sentry_auth_failures: true,
     };
     let mut headers = HeaderMap::new();
     headers.insert("x-request-id", "req-models-401".parse().unwrap());
@@ -861,6 +862,7 @@ fn models_request_telemetry_emits_sentry_auth_failure_event_on_401() {
             provider_env_key_present: Some(false),
             refresh_token_url_override_present: false,
         },
+        emit_sentry_auth_failures: true,
     };
     let mut headers = HeaderMap::new();
     headers.insert("x-request-id", "req-models-401".parse().unwrap());
@@ -910,6 +912,46 @@ fn models_request_telemetry_emits_sentry_auth_failure_event_on_401() {
         tags.get("auth_cf_ray").map(String::as_str),
         Some("ray-models-401")
     );
+}
+
+#[test]
+fn models_request_telemetry_skips_sentry_auth_failure_for_non_openai_provider() {
+    let tags = Arc::new(Mutex::new(BTreeMap::new()));
+    let _guard = tracing_subscriber::registry()
+        .with(TagCollectorLayer {
+            target: crate::util::SENTRY_AUTH_FAILURES_TARGET,
+            tags: Arc::clone(&tags),
+        })
+        .set_default();
+
+    let telemetry = ModelsRequestTelemetry {
+        auth_mode: Some(TelemetryAuthMode::Chatgpt.to_string()),
+        auth_header_attached: true,
+        auth_header_name: Some("authorization"),
+        auth_env: crate::auth_env_telemetry::AuthEnvTelemetry {
+            openai_api_key_env_present: false,
+            codex_api_key_env_present: false,
+            codex_api_key_env_enabled: false,
+            provider_env_key_name: Some("configured".to_string()),
+            provider_env_key_present: Some(false),
+            refresh_token_url_override_present: false,
+        },
+        emit_sentry_auth_failures: false,
+    };
+
+    telemetry.on_request(
+        1,
+        Some(StatusCode::UNAUTHORIZED),
+        Some(&TransportError::Http {
+            status: StatusCode::UNAUTHORIZED,
+            url: Some("https://example.test/models".to_string()),
+            headers: Some(HeaderMap::new()),
+            body: Some("plain text error".to_string()),
+        }),
+        Duration::from_millis(17),
+    );
+
+    assert!(tags.lock().unwrap().is_empty());
 }
 
 #[test]

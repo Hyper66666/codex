@@ -51,6 +51,7 @@ struct ModelsRequestTelemetry {
     auth_header_attached: bool,
     auth_header_name: Option<&'static str>,
     auth_env: AuthEnvTelemetry,
+    emit_sentry_auth_failures: bool,
 }
 
 impl RequestTelemetry for ModelsRequestTelemetry {
@@ -132,7 +133,8 @@ impl RequestTelemetry for ModelsRequestTelemetry {
             auth_recovery_followup_status: None,
         };
         emit_feedback_request_tags_with_auth_env(&feedback_tags, &self.auth_env);
-        if status == Some(http::StatusCode::UNAUTHORIZED.as_u16()) {
+        if status == Some(http::StatusCode::UNAUTHORIZED.as_u16()) && self.emit_sentry_auth_failures
+        {
             emit_sentry_auth_failure_event_with_auth_env(&feedback_tags, &self.auth_env);
         }
     }
@@ -451,6 +453,7 @@ impl ModelsManager {
             auth_header_attached: api_auth.auth_header_attached(),
             auth_header_name: api_auth.auth_header_name(),
             auth_env,
+            emit_sentry_auth_failures: self.provider.should_emit_sentry_auth_failures(),
         });
         let client = ModelsClient::new(transport, api_provider, api_auth)
             .with_telemetry(Some(request_telemetry));
